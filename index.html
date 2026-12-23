@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bola de nieve</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1466a8">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* una columna: resumen, presupuesto, deudas, calendario */
+:root{--bg:#eef3f7;--card:#fff;--fg:#14212e;--mut:#566778;--line:#d3dee8;--ac:#1466a8;--on:#fff;--bad:#a8321f;--badbg:#fbe9e5;--ok:#17704a}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1720;--card:#18232f;--fg:#e8eff5;--mut:#9db0c1;--line:#2c3b4a;--ac:#6bb8f0;--on:#08131d;--bad:#ff9d8b;--badbg:#3a1d19;--ok:#6fd6a6;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1720;--card:#18232f;--fg:#e8eff5;--mut:#9db0c1;--line:#2c3b4a;--ac:#6bb8f0;--on:#08131d;--bad:#ff9d8b;--badbg:#3a1d19;--ok:#6fd6a6;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding-block:20px;padding-inline:16px;display:grid;gap:14px}
+h1{margin:0;font-size:1.7rem}h2{font-size:1.05rem;margin:0 0 8px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+input,select,button{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px;min-width:0;width:100%;box-sizing:border-box}
+button{cursor:pointer}button[aria-pressed=true]{background:var(--ac);color:var(--on);border-color:var(--ac)}
+label{font-size:.8rem;color:var(--mut);display:block}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:8px}.d{border-top:1px solid var(--line);padding-block:10px}
+.alert{background:var(--badbg);color:var(--bad);border-color:var(--bad)}
+.big{font-size:1.4rem;font-weight:700;font-variant-numeric:tabular-nums}.ok{color:var(--ok)}.m{color:var(--mut);font-size:.85rem}
+.sc{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}td:first-child,th:first-child{text-align:left}
+</style>
+<style>body{margin:0}</style>
+</head>
+<body>
+<main>
+<div><h1>Bola de nieve</h1><div class="m">Pagos cada día 30, de la deuda más pequeña a la más grande.</div></div>
+<section id="hoy"></section>
+<section><h2>Tu presupuesto</h2><div class="g">
+<label>Salario (C$)<input id="sal" type="number" min="0"></label><label>Gastos para vivir (C$)<input id="gas" type="number" min="0"></label>
+<label>Ingreso extra (C$)<input id="ext" type="number" min="0"></label><label>C$ por 1 US$<input id="tc" type="number" min="1" step="0.0001"></label></div></section>
+<section><h2>Escenario</h2><div class="g"><button id="c">Interés congelado</button><button id="h">Interés actual</button></div><div id="res" style="margin-top:12px"></div></section>
+<section><h2>Orden de ataque</h2><ol id="ord"></ol></section>
+<section><h2>Calendario de pagos (C$)</h2><div class="sc" id="cal"></div></section>
+<section><h2>Mis deudas</h2><div id="list"></div><button id="add">Agregar deuda</button><p class="m">"Fijo" significa un monto de interés por mes, en la moneda de la deuda. Los cambios se guardan solo en este navegador, si lo permite.</p></section>
+</main>
+<script>
+const D=(n,s,cur,i,t)=>({n,s,cur,i,t});
+const DEF={sal:0,gas:0,ext:0,tc:36.6243,mode:'c',d:[]};
+let S=JSON.parse(JSON.stringify(DEF));try{const x=JSON.parse(localStorage.getItem('bn'));if(x&&x.d)S=x}catch(e){}
+const $=id=>document.getElementById(id),f=v=>'C$'+Math.round(v).toLocaleString('en-US'),esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const debts=()=>S.d.map(d=>{const k=d.cur=='U'?+S.tc:1;return{n:d.n,b:d.s*k,r:d.t=='p'?d.i/100:0,x:d.t=='f'?d.i*k:0,due:0}}).filter(d=>d.b>0).sort((a,b)=>a.b-b.b);
+const interest=d=>d.b>0?d.b*d.r+d.x:0;
+const budget=()=>Math.max(0,+S.sal-S.gas+ +S.ext);
+function sim(frozen){const L=debts(),P=budget(),rows=[];let paid=0,int=0;
+ for(let m=0;m<120;m++){if(!frozen)L.forEach(d=>{const i=interest(d);d.due+=i});
+  const need=L.reduce((a,d)=>a+d.due,0);if(P<=0||need>P)return{ok:false,L,rows};
+  let c=P;const p=L.map(()=>0);
+  L.forEach((d,k)=>{c-=d.due;p[k]+=d.due;int+=d.due;d.due=0});
+  L.forEach((d,k)=>{const q=Math.min(c,d.b);d.b-=q;c-=q;p[k]+=q});
+  const tot=P-c;paid+=tot;rows.push({p,tot,left:L.reduce((a,d)=>a+d.b,0)});
+  if(rows[m].left<.5)return{ok:true,L,rows,paid,int}}
+ return{ok:false,L,rows}}
+const date=m=>{const t=new Date(),n=t.getMonth()+(t.getDate()>30?1:0)+m,y=t.getFullYear()+Math.floor(n/12),mo=n%12,d=Math.min(30,new Date(y,mo+1,0).getDate());return new Date(y,mo,d).toLocaleDateString('es-NI',{day:'numeric',month:'short',year:'numeric'})};
+function out(){const L=debts(),P=budget(),I=L.reduce((a,d)=>a+interest(d),0),T=L.reduce((a,d)=>a+d.b,0),h=$('hoy');
+ if(!L.length){h.className='';h.innerHTML='<h2>Empezá aquí</h2><div>Poné tu salario y tus gastos, y abajo tocá «Agregar deuda».</div>';$('res').innerHTML='';$('ord').innerHTML='';$('cal').innerHTML='';$('c').setAttribute('aria-pressed',S.mode=='c');$('h').setAttribute('aria-pressed',S.mode=='h');return}
+ h.className=I>=P?'alert':'';
+ h.innerHTML=`<h2>Situación de hoy</h2><div>Debés <b>${f(T)}</b>. Tenés <b>${f(P)}</b> al mes para pagar y el interés suma <b>${f(I)}</b> al mes.</div>`+(I>=P?`<p><b>${I>P?'Faltan '+f(I-P)+' cada mes solo para intereses.':'Todo se va en intereses.'}</b> Así la bola de nieve no termina. Hay que renegociar el interés antes de empezar.</p>`:'');
+ $('c').setAttribute('aria-pressed',S.mode=='c');$('h').setAttribute('aria-pressed',S.mode=='h');
+ const r=sim(S.mode=='c');
+ $('res').innerHTML=r.ok?`<div class="big ok">Libre en ${r.rows.length} ${r.rows.length==1?'mes':'meses'}</div><div>Último pago: ${date(r.rows.length-1)}. Total pagado: ${f(r.paid)}, de eso ${f(r.int)} en intereses.</div>`+(S.mode=='c'?'<div class="m">Supone que tus acreedores aceptan no cobrar más interés desde hoy. Todavía no es un acuerdo.</div>':''):`<div class="big" style="color:var(--bad)">No se puede pagar así</div><div>El presupuesto no cubre los intereses o el plazo pasa de 10 años.</div>`;
+ $('ord').innerHTML=L.map(d=>`<li><b>${esc(d.n)}</b>: ${f(d.b)}<span class="m">, interés ${f(interest(d))}/mes hoy</span></li>`).join('');
+ $('cal').innerHTML=r.ok?`<table><tr><th>Fecha</th>${r.L.map(d=>`<th>${esc(d.n)}</th>`).join('')}<th>Total</th><th>Falta</th></tr>${r.rows.map((x,m)=>`<tr><td>${date(m)}</td>${x.p.map(v=>`<td>${v>.5?f(v):'–'}</td>`).join('')}<td><b>${f(x.tot)}</b></td><td>${f(x.left)}</td></tr>`).join('')}</table>`:'<div class="m">Sin calendario en este escenario.</div>'}
+function save(){try{localStorage.setItem('bn',JSON.stringify(S))}catch(e){}out()}
+function list(){$('list').innerHTML=S.d.map((d,k)=>`<div class="d g" data-k="${k}"><label>Nombre<input id="n${k}" data-f="n" value="${esc(d.n)}"></label><label>Saldo<input id="s${k}" data-f="s" type="number" min="0" value="${d.s}"></label><label>Moneda<select id="c${k}" data-f="cur"><option value="C">C$</option><option value="U" ${d.cur=='U'?'selected':''}>US$</option></select></label><label>Interés mensual<input id="i${k}" data-f="i" type="number" min="0" value="${d.i}"></label><label>Tipo<select id="t${k}" data-f="t"><option value="p">% del saldo</option><option value="f" ${d.t=='f'?'selected':''}>Fijo</option></select></label><label>&nbsp;<button data-del="${k}">Quitar</button></label></div>`).join('')}
+$('list').addEventListener('input',e=>{const k=e.target.closest('[data-k]').dataset.k,n=e.target.dataset.f;S.d[k][n]=['s','i'].includes(n)?+e.target.value:e.target.value;save()});
+$('list').addEventListener('click',e=>{const k=e.target.dataset.del;if(k!=null){S.d.splice(k,1);list();save()}});
+$('add').onclick=()=>{S.d.push(D('Nueva deuda',0,'C',0,'p'));list();save()};
+['sal','gas','ext','tc'].forEach(i=>{$(i).value=S[i];$(i).oninput=()=>{S[i]=+$(i).value;save()}});
+$('c').onclick=()=>{S.mode='c';save()};$('h').onclick=()=>{S.mode='h';save()};
+list();out();
+</script>
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')</script>
+</body>
+</html>
